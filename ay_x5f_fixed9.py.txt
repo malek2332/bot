@@ -1,0 +1,159 @@
+
+# ay_fixed9.py - متجر سلطان للشحن
+# الجديد: تأكيد وصول رسالة "تم شحن" للأدمن
+# التوكن من متغير البيئة BOT_TOKEN - لا تحط التوكن هون أبداً
+import os, json, logging
+from datetime import datetime
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup
+from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ContextTypes, filters
+from telegram.error import Forbidden, BadRequest
+
+logging.basicConfig(level=logging.INFO)
+TOKEN = os.environ.get("BOT_TOKEN", "")
+ADMIN_ID = 123456789  # حط آيدي الأدمن هون - بيتغير من data.json اذا موجود
+SHAM_CASH = "06bfa5ff2f73112fafcdc64603f2f03a"
+DATA_FILE = "data.json"
+CHANNEL = "@sultan_top"
+
+def load():
+    if os.path.exists(DATA_FILE):
+        with open(DATA_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    return {"prices": {}, "orders": {}, "counter": 1000, "wallets": {}, "mobile_prices": {"MTN": [], "سيريتل": []}, "admin_id": ADMIN_ID}
+
+def save(d):
+    with open(DATA_FILE, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=2)
+
+def main_menu():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🎮 شحن ألعاب", callback_data="menu_games")],
+        [InlineKeyboardButton("📱 تحويل رصيد", callback_data="menu_mobile")],
+        [InlineKeyboardButton("🌐 فواتير نت", callback_data="menu_inet")],
+        [InlineKeyboardButton("💰 محفظتي", callback_data="menu_wallet")],
+        [InlineKeyboardButton("📦 طلباتي", callback_data="menu_orders")],
+        [InlineKeyboardButton("📖 كيف استخدم البوت", callback_data="menu_help")],
+        [InlineKeyboardButton("💬 تواصل مع الدعم", url="https://t.me/malek01754")],
+    ])
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "🔥 أهلا فيك بمتجر سلطان للشحن 🔥\n\nشحن سريع - مضمون - أسعار نار\n\nاختر من القائمة:",
+        reply_markup=main_menu()
+    )
+
+async def menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    await q.answer()
+    data = q.data
+    if data == "menu_games":
+        await q.edit_message_text("🎮 شحن ألعاب - اختر اللعبة:\n\nببجي موبايل - 60 شدة: 170 ل.س\nببجي - 325 شدة: 800 ل.س\nفري فاير - 100 جوهرة: 150 ل.س\n\nاكتب ID اللاعب بعد اختيار الباقة", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅ رجوع", callback_data="back_home")]]))
+    elif data == "menu_mobile":
+        await q.edit_message_text("📱 تحويل رصيد - اختر الشبكة:", reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("📱 سيريتل", callback_data="mobile_سيريتل")],
+            [InlineKeyboardButton("📱 MTN", callback_data="mobile_MTN")],
+            [InlineKeyboardButton("⬅ رجوع", callback_data="back_home")],
+        ]))
+    elif data == "menu_inet":
+        await q.edit_message_text("🌐 فواتير نت - اختر الشركة:\nMTS - الالفية - نور نت\n\nاكتب رقم الهاتف / الاشتراك", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅ رجوع", callback_data="back_home")]]))
+    elif data == "menu_wallet":
+        uid = str(q.from_user.id)
+        d = load()
+        bal = d.get("wallets", {}).get(uid, 0)
+        await q.edit_message_text(f"💰 محفظتي\n\nرصيدك: {bal} ل.س\n\nللشحن حول على شام كاش:\n`{SHAM_CASH}`\nثم أرسل إشعار التحويل", parse_mode="Markdown", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅ رجوع", callback_data="back_home")]]))
+    elif data == "menu_orders":
+        d = load()
+        uid = str(q.from_user.id)
+        orders = [o for o in d.get("orders", {}).values() if str(o.get("user_id")) == uid]
+        txt = "📦 طلباتي:\n\n" + "\n".join([f"#{o['id']} - {o.get('pkg','')} - {o.get('status','')}" for o in orders[-5:]]) if orders else "ما عندك طلبات بعد"
+        await q.edit_message_text(txt, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅ رجوع", callback_data="back_home")]]))
+    elif data == "menu_help":
+        await q.edit_message_text("📖 كيف تستخدم البوت:\n1. اختر القسم\n2. اختر الباقة\n3. اكتب الرقم / ID\n4. حول على شام كاش\n5. أرسل إشعار التحويل\n6. بنشحن لك وبنبعت لك تأكيد", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅ رجوع", callback_data="back_home")]]))
+    elif data == "back_home":
+        await q.edit_message_text("🔥 أهلا فيك بمتجر سلطان للشحن 🔥\n\nاختر من القائمة:", reply_markup=main_menu())
+
+# ====== أهم تعديل: تأكيد وصول رسالة تم شحن للأدمن ======
+async def admin_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    await q.answer()
+    # callback_data: confirm_1024 أو reject_1024
+    parts = q.data.split("_")
+    action = parts[0]  # confirm أو reject
+    oid = parts[1]
+    d = load()
+    order = d.get("orders", {}).get(oid)
+    if not order:
+        await q.edit_message_text("❌ الطلب مو موجود")
+        return
+    admin_id = d.get("admin_id", ADMIN_ID)
+    customer_id = int(order.get("user_id", 0))
+    pkg = order.get("pkg", "")
+    game_id = order.get("game_id", "") or order.get("phone", "")
+    price = order.get("price", 0)
+    now = datetime.now().strftime("%H:%M - %d/%m")
+
+    if action == "confirm":
+        d["orders"][oid]["status"] = "✅ تم الشحن"
+        save(d)
+        # 1. ابعت للزبون
+        customer_msg = f"✅ تم شحن طلبك #{oid}\n\n📦 {pkg}\n📱 الرقم / ID: {game_id}\n💰 السعر: {price} ل.س\n\nشكراً لثقتك بمتجر سلطان ❤️"
+        try:
+            await context.bot.send_message(chat_id=customer_id, text=customer_msg)
+            delivered = True
+            err_text = ""
+        except Forbidden:
+            delivered = False
+            err_text = "الزبون حاظر البوت"
+        except BadRequest as e:
+            delivered = False
+            err_text = str(e)
+        except Exception as e:
+            delivered = False
+            err_text = str(e)
+
+        # 2. ابعت تأكيد للأدمن - هاد هو الجديد
+        if delivered:
+            await q.edit_message_text(
+                f"✅ تم الشحن\n\n📦 الطلب #{oid} - {pkg}\n👤 الزبون: {game_id}\n🕐 {now}\n\n✅ وصلت الرسالة للزبون بنجاح\nتم إرسال تأكيد الشحن للزبون."
+            )
+            # رسالة إضافية للأدمن اذا كان بيشتغل من مجموعة الأدمن
+            try:
+                await context.bot.send_message(chat_id=admin_id, text=f"✅ تأكيد وصول\n\nوصلت رسالة 'تم الشحن' للزبون\n📦 الطلب #{oid}\n👤 {game_id}\n🕐 {now}")
+            except: pass
+        else:
+            await q.edit_message_text(
+                f"⚠️ تم الشحن بس الرسالة ما وصلت!\n\n📦 الطلب #{oid} - {pkg}\n👤 الزبون: {game_id}\n🕐 {now}\n\n❌ ما وصلت الرسالة للزبون!\nالسبب: {err_text}\n\nجرب تتواصل معه واتساب أو تلغرام يدوياً."
+            )
+
+    elif action == "reject":
+        d["orders"][oid]["status"] = "❌ مرفوض"
+        save(d)
+        try:
+            await context.bot.send_message(chat_id=customer_id, text=f"❌ تم رفض طلبك #{oid}\n\n📦 {pkg}\nتواصل مع الدعم للمزيد.")
+            delivered = True
+        except Exception as e:
+            delivered = False
+            err_text = str(e)
+        if delivered:
+            await q.edit_message_text(f"❌ تم رفض الطلب #{oid}\n\n✅ وصلت رسالة الرفض للزبون\n🕐 {now}")
+        else:
+            await q.edit_message_text(f"❌ تم رفض الطلب #{oid}\n\n❌ ما وصلت رسالة الرفض للزبون!\nالسبب: {err_text}")
+
+async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # /admin
+    await update.message.reply_text("🛠 لوحة الأدمن\n\nأزرار الأدمن:\n- تعديل الأسعار\n- إدارة الأزرار\n- آخر الطلبات\n\nلتجربة تأكيد الشحن: الطلبات بتجيك بأزرار ✅ تم شحن و ❌ رفض", reply_markup=InlineKeyboardMarkup([
+        [InlineKeyboardButton("📦 آخر الطلبات", callback_data="admin_orders")],
+        [InlineKeyboardButton("💰 تعديل الأسعار", callback_data="admin_prices")],
+    ]))
+
+def main():
+    app = Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("admin", admin_panel))
+    app.add_handler(CallbackQueryHandler(admin_action, pattern=r"^(confirm|reject)_"))
+    app.add_handler(CallbackQueryHandler(menu_handler, pattern=r"^(menu_|back_home|mobile_)"))
+    print("Bot ay_fixed9 running - تأكيد وصول تم شحن شغال ✅")
+    app.run_polling()
+
+if __name__ == "__main__":
+    main()
