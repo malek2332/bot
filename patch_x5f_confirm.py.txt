@@ -1,0 +1,56 @@
+
+# patch_confirm.py - بيعدل على ملف النسخة الاحتياطية نفسه
+# بياخد ay_old_backup.py وبيضيف عليه سطرين تأكيد الوصول بس
+# وبيحفظه باسم ay.py
+# تشغيل: python3 patch_confirm.py
+import pathlib
+src_file = pathlib.Path("ay_old_backup.py")
+if not src_file.exists():
+    src_file = pathlib.Path("ay.py")
+    print("⚠️ ما لقيت ay_old_backup.py، رح عدل على ay.py نفسه")
+else:
+    print("✅ لقيت ملف النسخة الاحتياطية ay_old_backup.py")
+
+t = src_file.read_text(encoding="utf-8")
+orig = t
+
+# التأكيد 1: زر تم شحن الطلب
+old1 = """            await context.bot.send_message(o["user"], f"🎉 تم شحن طلبك #{oid} بنجاح!\\n{o['pkg']} وصلت لحسابك.\\nشكرا لثقتك فينا ❤️")
+            await q.edit_message_text(f"تم تأكيد الطلب #{oid} ✅")"""
+new1 = """            try:
+                await context.bot.send_message(o["user"], f"🎉 تم شحن طلبك #{oid} بنجاح!\\n{o['pkg']} وصلت لحسابك.\\nشكرا لثقتك فينا ❤️")
+                _delivered = True; _err = ""
+            except Exception as _e:
+                _delivered = False; _err = str(_e)
+            if _delivered:
+                await q.edit_message_text(f"تم تأكيد الطلب #{oid} ✅" + chr(10) + chr(10) + f"📦 {o.get('pkg','')}" + chr(10) + f"📱 الرقم / ID: {o.get('game_id','')}" + chr(10) + chr(10) + "✅ وصلت الرسالة للزبون بنجاح")
+            else:
+                await q.edit_message_text(f"تم تأكيد الطلب #{oid} ✅" + chr(10) + chr(10) + f"📦 {o.get('pkg','')}" + chr(10) + f"📱 الرقم / ID: {o.get('game_id','')}" + chr(10) + chr(10) + f"❌ ما وصلت الرسالة للزبون! السبب: {_err}" + chr(10) + "جرب تتواصل معه واتساب")"""
+if old1 in t:
+    t = t.replace(old1, new1)
+    print("✅ ضفت تأكيد تم شحن الطلب")
+else:
+    print("⚠️ ما لقيت مكان تم شحن الطلب - يمكن الملف مختلف")
+
+# التأكيد 2: زر رفض الطلب
+old2 = """            await context.bot.send_message(o["user"], f"❌ طلبك #{oid} مرفوض.\\nتواصل مع الدعم للتفاصيل.")
+            await q.edit_message_text(f"تم رفض الطلب #{oid} ❌")"""
+new2 = """            try:
+                await context.bot.send_message(o["user"], f"❌ طلبك #{oid} مرفوض.\\nتواصل مع الدعم للتفاصيل.")
+                _delivered = True; _err = ""
+            except Exception as _e:
+                _delivered = False; _err = str(_e)
+            if _delivered:
+                await q.edit_message_text(f"تم رفض الطلب #{oid} ❌" + chr(10) + chr(10) + "✅ وصلت رسالة الرفض للزبون")
+            else:
+                await q.edit_message_text(f"تم رفض الطلب #{oid} ❌" + chr(10) + chr(10) + f"❌ ما وصلت رسالة الرفض للزبون! السبب: {_err}")"""
+if old2 in t:
+    t = t.replace(old2, new2)
+    print("✅ ضفت تأكيد رفض الطلب")
+else:
+    print("⚠️ ما لقيت مكان رفض الطلب")
+
+# حفظ - على ay.py مباشرة، بدون mv وبدون GitHub
+pathlib.Path("ay.py").write_text(t, encoding="utf-8")
+print(f"✅ خلص! عدلت على ملفك الأصلي، زدت {len(t)-len(orig)} حرف بس - سطرين التأكيد")
+print("هلق اعمل: sudo systemctl restart mybot")
