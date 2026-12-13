@@ -1,0 +1,41 @@
+
+# patch2_confirm.py - بيصلح تأكيد "تم شحن" اللي ما لقيته المرة الماضية
+# بيلاقي السطر بأي طريقة مكتوب فيها، وبيضيف التأكيد
+# تشغيل: python3 patch2_confirm.py
+import pathlib, re
+p = pathlib.Path("ay.py")
+t = p.read_text(encoding="utf-8")
+if "وصلت الرسالة للزبون بنجاح" in t and t.count("وصلت الرسالة للزبون بنجاح") >= 2:
+    print("✅ تأكيد تم شحن موجود أصلاً، ما في داعي")
+else:
+    # نمط مرن: لاقي سطر إرسال رسالة تم شحن + سطر تعديل الرسالة اللي بعده
+    pat = re.compile(
+        r"(\s*)await context\.bot\.send_message\(o\[\"user\"\], f\"🎉 تم شحن طلبك.*?\"\)\s*\n\s*await q\.edit_message_text\(f\"تم تأكيد الطلب #\{oid\} ✅\"\)",
+        re.DOTALL
+    )
+    m = pat.search(t)
+    if not m:
+        print("❌ لسا ما لقيت مكان تم شحن، بعت سكرين للملف")
+        # طباعة مقطع للتشخيص
+        idx = t.find("تم شحن طلبك")
+        print(t[max(0,idx-200):idx+500])
+    else:
+        indent = m.group(1)
+        old = m.group(0)
+        # استخرج سطر الإرسال الأصلي
+        send_line = re.search(r"await context\.bot\.send_message\(.*?\)", old, re.DOTALL).group(0)
+        new = (
+            f"{indent}try:\n"
+            f"{indent}    {send_line}\n"
+            f"{indent}    _delivered = True; _err = \"\"\n"
+            f"{indent}except Exception as _e:\n"
+            f"{indent}    _delivered = False; _err = str(_e)\n"
+            f"{indent}if _delivered:\n"
+            f"{indent}    await q.edit_message_text(f\"تم تأكيد الطلب #{{oid}} ✅\" + chr(10) + chr(10) + f\"📦 {{o.get('pkg','')}}\" + chr(10) + f\"📱 الرقم / ID: {{o.get('game_id','')}}\" + chr(10) + chr(10) + \"✅ وصلت الرسالة للزبون بنجاح\")\n"
+            f"{indent}else:\n"
+            f"{indent}    await q.edit_message_text(f\"تم تأكيد الطلب #{{oid}} ✅\" + chr(10) + chr(10) + f\"📦 {{o.get('pkg','')}}\" + chr(10) + f\"📱 الرقم / ID: {{o.get('game_id','')}}\" + chr(10) + chr(10) + f\"❌ ما وصلت الرسالة للزبون! السبب: {{_err}}\" + chr(10) + \"جرب تتواصل معه واتساب\")"
+        )
+        t = t.replace(old, new)
+        p.write_text(t, encoding="utf-8")
+        print("✅ ضفت تأكيد تم شحن الطلب بنجاح!")
+        print("هلق اعمل: sudo systemctl restart mybot")
